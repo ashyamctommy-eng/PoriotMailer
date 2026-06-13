@@ -7,11 +7,11 @@ import uvicorn
 import threading
 from fastapi import FastAPI, Request
 
-# --- SECURE CONFIGURATION VIA RENDER ---
+# --- SECURE CONFIGURATION VIA RENDER ENVIRONMENT VARIABLES ---
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 
 if not BOT_TOKEN:
-    print("[!] Error: BOT_TOKEN environment variable is missing!")
+    print("[!] Critical Error: BOT_TOKEN environment variable is missing on Render!")
     import sys
     sys.exit(1)
 
@@ -21,17 +21,19 @@ except Exception as e:
     print(f"[!] Critical bot initialization failure: {e}")
 
 app = FastAPI()
+
+# In-memory routing matrix -> { "telegamail_mailbox_id": telegram_chat_id }
 active_routing_matrix = {}
 
 @app.get("/")
 def home():
-    return {"status": "PORIOT Core Active", "backbone": "NativeCodes"}
+    return {"status": "PORIOT Core Active", "backbone": "NativeCodes Infrastructure"}
 
 # --- TELEGRAM COMMAND HANDLERS ---
 @bot.message_handler(commands=['start', 'help'])
 def send_welcome(message):
     welcome_text = (
-        "✨ *PORIOT区分 Premium Mail Engine 🥷*\n\n"
+        "✨ *PORIOT 区分 Premium Mail Engine 🥷*\n\n"
         "Powered by isolated high-velocity developer nodes.\n\n"
         "⚡ `/gen` - Spin up a smooth, instant-delivery inbox\n"
         "⚡ `/stop` - Destroy your active session routing\n\n"
@@ -44,6 +46,7 @@ def send_welcome(message):
 def generate_premium_inbox(message):
     chat_id = message.chat.id
     
+    # 1. Clean up old active structures assigned to this chat
     for mailbox_id, cid in list(active_routing_matrix.items()):
         if cid == chat_id:
             del active_routing_matrix[mailbox_id]
@@ -51,14 +54,20 @@ def generate_premium_inbox(message):
     bot.send_message(chat_id, "⏳ Allocating high-retention email pipeline...", parse_mode="Markdown")
 
     try:
-        # Automatically detects your live server URL assigned by Render
-        render_external_url = os.environ.get('RENDER_EXTERNAL_URL', '').lower()
-        if not render_external_url:
-            bot.send_message(chat_id, "❌ Server hostname missing. Verify deployment settings.")
+        # 2. Pull the live Render URL directly from your dashboard environment configurations
+        base_url = os.environ.get('WEBHOOK_URL', '').strip().rstrip('/')
+        
+        if not base_url:
+            bot.send_message(
+                chat_id, 
+                "❌ *Configuration Error:*\n`WEBHOOK_URL` environment variable is missing on the Render dashboard. Please add it to wake up the gateway.",
+                parse_mode="Markdown"
+            )
             return
             
-        webhook_target_url = f"{render_external_url}/mail-incoming"
+        webhook_target_url = f"{base_url}/mail-incoming"
             
+        # 3. Call the stable backend to provision a mailbox pinned to your Render webhook
         api_response = requests.post(
             "https://api.telegamail.com/v1/mailboxes",
             json={"webhook_url": webhook_target_url},
@@ -70,6 +79,7 @@ def generate_premium_inbox(message):
             mailbox_id = data.get("id")
             allocated_email = data.get("address")
             
+            # Lock the mailbox ID to this specific Telegram chat session
             active_routing_matrix[mailbox_id] = chat_id
             
             success_msg = (
@@ -79,10 +89,10 @@ def generate_premium_inbox(message):
             )
             bot.send_message(chat_id, success_msg, parse_mode="Markdown")
         else:
-            bot.send_message(chat_id, "⚠️ Backend pipeline rejected hook configuration. Try again.")
+            bot.send_message(chat_id, f"⚠️ Backend pipeline rejected hook configuration. HTTP Code: {api_response.status_code}")
             
     except Exception as e:
-        bot.send_message(chat_id, "❌ Infrastructure link timeout. Please hit `/gen` again.")
+        bot.send_message(chat_id, f"❌ Infrastructure link timeout: {str(e)}")
 
 @bot.message_handler(commands=['stop'])
 def stop_session(message):
@@ -100,10 +110,14 @@ def stop_session(message):
 # --- FASTAPI LIVE WEBHOOK CORRIDOR ---
 @app.post("/mail-incoming")
 async def handle_incoming_webhook_payload(request: Request):
+    """
+    This endpoint catches real-time incoming JSON payloads pushed from the mail infrastructure.
+    """
     try:
         payload = await request.json()
         mailbox_id = payload.get("mailbox_id")
         
+        # Cross-reference incoming mail metadata with active tracking matrix
         if mailbox_id in active_routing_matrix:
             target_chat_id = active_routing_matrix[mailbox_id]
             
@@ -111,6 +125,7 @@ async def handle_incoming_webhook_payload(request: Request):
             subject = payload.get("subject", "No Subject")
             body = payload.get("text") or payload.get("html", "Empty Content")
             
+            # Premium High-Retention Clean UI Assembly
             alert = (
                 f"📩 *NEW MAIL RECEIVED!*\n"
                 f"⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯\n"
@@ -121,6 +136,7 @@ async def handle_incoming_webhook_payload(request: Request):
             if len(body) > 800:
                 alert += "..."
                 
+            # Asynchronous Instant Regex OTP Lookup Lookahead
             otp_match = re.search(r'\b\d{4,8}\b', body)
             if otp_match:
                 alert += f"\n\n🚨 *EXTRACTED CODE:* `{otp_match.group()}`"
@@ -138,9 +154,11 @@ def launch_polling():
     bot.infinity_polling(skip_pending=True)
 
 if __name__ == "__main__":
+    # Spawn the independent thread handling Telegram long-polling triggers
     threading.Thread(target=launch_polling, daemon=True).start()
+    
     print("[+] Launching Webhook Pipeline Gateway...")
-    # Port must read dynamically from the environment for hosting platforms
+    # Render binds dynamic port assignments via environment properties automatically
     port = int(os.environ.get("PORT", 8080))
     uvicorn.run(app, host="0.0.0.0", port=port)
-          
+    
